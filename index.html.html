@@ -1,0 +1,406 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>과목 세특 자동 생성기 (AI 에이전트)</title>
+  
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  
+  <!-- PDF.js CDN -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
+  <script>
+    pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.worker.min.js';
+  </script>
+
+  <style>
+    /* 스크롤바 커스텀 */
+    ::-webkit-scrollbar { width: 8px; }
+    ::-webkit-scrollbar-track { background: #f1f1f1; border-radius: 4px; }
+    ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 4px; }
+    ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+    
+    /* 드래그 앤 드롭 활성화 시 효과 */
+    .dragover { background-color: #f0fdf4 !important; border-color: #22c55e !important; }
+  </style>
+</head>
+<body class="bg-slate-50 min-h-screen text-slate-800 font-sans pb-16">
+
+  <!-- CORS 안내 문구 -->
+  <div class="bg-yellow-50 border-b border-yellow-200">
+    <div class="max-w-4xl mx-auto px-4 py-3 flex items-start text-sm text-yellow-800">
+      <svg class="w-5 h-5 text-yellow-600 mr-2 shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+      <div>
+        <span class="font-bold">시스템 안내:</span> 브라우저에서 서버(Langbridge)로 직접 통신(fetch)하므로, API 서버 측에 <strong class="bg-yellow-200 px-1 rounded">CORS(Cross-Origin Resource Sharing) 허용 설정</strong>이 되어 있어야 정상적으로 작동합니다. 로컬 테스트 시에는 Live Server 또는 HTTPS 환경을 이용해주세요.
+      </div>
+    </div>
+  </div>
+
+  <div class="max-w-4xl mx-auto px-4 py-8">
+    <header class="mb-8 text-center">
+      <h1 class="text-3xl font-extrabold text-slate-900 mb-2">✨ AI 과목 세특 자동 생성기</h1>
+      <p class="text-slate-500">학생별 데이터를 추출하고 에이전트를 통해 맞춤형 세특을 작성합니다.</p>
+    </header>
+
+    <!-- 설정 영역 (접고 펼치기) -->
+    <details class="group bg-white rounded-xl shadow-sm border border-slate-200 mb-6 overflow-hidden">
+      <summary class="px-6 py-4 font-semibold text-slate-700 cursor-pointer hover:bg-slate-50 flex justify-between items-center transition-colors">
+        <span>⚙️ AI 에이전트 설정</span>
+        <span class="text-slate-400 group-open:rotate-180 transition-transform">▼</span>
+      </summary>
+      <div class="px-6 py-5 border-t border-slate-100 bg-slate-50 grid gap-4 sm:grid-cols-2">
+        <div class="sm:col-span-1">
+          <label class="block text-sm font-medium text-slate-600 mb-1">에이전트 ID</label>
+          <input type="text" id="agent-id" value="6a5c3cefcfe1f3a15f2d81e1" class="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none bg-white">
+        </div>
+        <div class="sm:col-span-1">
+          <label class="block text-sm font-medium text-slate-600 mb-1">BASE URL</label>
+          <input type="text" id="base-url" value="https://langbridge.kosac.laivdata.com/" class="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none bg-white">
+        </div>
+        <div class="sm:col-span-2">
+          <label class="block text-sm font-medium text-slate-600 mb-1">활동/과목 설명 (Activity)</label>
+          <textarea id="activity" rows="2" class="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none bg-white" placeholder="예: 초등학교 4학년 1학기 과학 - 식물의 한살이">학생들의 수업 참여도 및 활동 내용을 바탕으로 과목 세부능력 및 특기사항을 전문적인 교사의 어조로 작성해줘.</textarea>
+        </div>
+      </div>
+    </details>
+
+    <!-- PDF 업로드 영역 -->
+    <div class="bg-white rounded-xl shadow-sm border border-slate-200 mb-6 p-6">
+      <h2 class="text-lg font-bold text-slate-800 mb-4">1. PDF 파일 업로드</h2>
+      <div id="drop-zone" class="border-2 border-dashed border-slate-300 rounded-xl p-8 text-center cursor-pointer hover:bg-slate-50 transition-colors" onclick="document.getElementById('file-input').click()">
+        <svg class="mx-auto h-12 w-12 text-slate-400 mb-3" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" /></svg>
+        <p class="text-slate-600 font-medium">여기를 클릭하거나 PDF 파일을 드래그 앤 드롭하세요</p>
+        <input type="file" id="file-input" accept=".pdf" class="hidden">
+      </div>
+    </div>
+
+    <!-- 텍스트 추출 및 수정 영역 -->
+    <div class="bg-white rounded-xl shadow-sm border border-slate-200 mb-6 p-6">
+      <h2 class="text-lg font-bold text-slate-800 mb-4">2. 추출된 데이터 확인 및 수정</h2>
+      <p class="text-sm text-slate-500 mb-3">자동으로 "번호 이름" 패턴을 인식하여 학생 단위로 분할합니다. 직접 수정할 수 있습니다.</p>
+      <textarea id="extracted-text" rows="8" class="w-full px-4 py-3 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none mb-4" placeholder="PDF를 업로드하면 텍스트가 이곳에 추출됩니다..."></textarea>
+      
+      <div class="flex justify-between items-center">
+        <div id="progress-info" class="text-blue-600 font-bold hidden flex items-center">
+          <svg class="animate-spin -ml-1 mr-3 h-5 w-5 text-blue-600" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>
+          <span id="progress-text">준비 중...</span>
+        </div>
+        <button id="run-btn" class="ml-auto bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 px-6 rounded-lg shadow-md transition-colors disabled:opacity-50 disabled:cursor-not-allowed">
+          🚀 학생별 세특 생성 시작
+        </button>
+      </div>
+    </div>
+
+    <!-- 결과 영역 -->
+    <div id="results-section" class="hidden">
+      <div class="flex justify-between items-center mb-4 mt-8">
+        <h2 class="text-xl font-bold text-slate-800">🎉 생성 결과</h2>
+        <button id="global-copy-btn" class="hidden bg-slate-800 hover:bg-slate-900 text-white font-medium py-2 px-4 rounded-lg shadow transition-colors flex items-center">
+          <svg class="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"></path></svg>
+          전체 복사하기
+        </button>
+      </div>
+      
+      <!-- 카드 리스트 -->
+      <div id="results-container" class="space-y-4">
+        <!-- 결과 카드들이 여기에 동적으로 추가됩니다 -->
+      </div>
+    </div>
+  </div>
+
+  <script>
+    /* =========================================================================
+       1. PDF 파일 처리 로직 (Drag & Drop + Input)
+       ========================================================================= */
+    const dropZone = document.getElementById('drop-zone');
+    const fileInput = document.getElementById('file-input');
+    const extractedTextArea = document.getElementById('extracted-text');
+
+    dropZone.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      dropZone.classList.add('dragover');
+    });
+
+    dropZone.addEventListener('dragleave', (e) => {
+      e.preventDefault();
+      dropZone.classList.remove('dragover');
+    });
+
+    dropZone.addEventListener('drop', (e) => {
+      e.preventDefault();
+      dropZone.classList.remove('dragover');
+      if (e.dataTransfer.files.length > 0) {
+        handlePdfFile(e.dataTransfer.files[0]);
+      }
+    });
+
+    fileInput.addEventListener('change', (e) => {
+      if (e.target.files.length > 0) {
+        handlePdfFile(e.target.files[0]);
+      }
+    });
+
+    async function handlePdfFile(file) {
+      if (file.type !== 'application/pdf') {
+        alert('PDF 파일만 업로드 가능합니다.');
+        return;
+      }
+      extractedTextArea.value = "PDF 텍스트 추출 중...";
+      
+      try {
+        const arrayBuffer = await file.arrayBuffer();
+        const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+        let fullText = "";
+
+        for (let i = 1; i <= pdf.numPages; i++) {
+          const page = await pdf.getPage(i);
+          const textContent = await page.getTextContent();
+          const pageText = textContent.items.map(item => item.str).join(' ');
+          fullText += pageText + "\n\n";
+        }
+        
+        extractedTextArea.value = fullText.trim();
+      } catch (error) {
+        console.error(error);
+        extractedTextArea.value = "PDF 텍스트 추출 중 오류가 발생했습니다.\n" + error.message;
+      }
+    }
+
+    /* =========================================================================
+       2. 학생 단위 텍스트 분할 (정규식 사용)
+       ========================================================================= */
+    function splitByStudent(text) {
+      // 정규식: (공백이나 줄바꿈)(숫자)(공백이나 마침표)(한글이름 2~5자) 패턴
+      // 예: "1 김철수", "1. 김철수", "2.나짱구" 등 인식
+      const regex = /(?:^|\n|\r|\s)(\d+)[\.\s]*([가-힣]{2,5})(?=\s|$)/g;
+      let matches = [];
+      let match;
+      
+      while ((match = regex.exec(text)) !== null) {
+        matches.push({ index: match.index, number: match[1], name: match[2] });
+      }
+
+      // 분할 실패 시 (학생이 1명 이하로 감지되면 전체를 하나로 취급)
+      if (matches.length < 2) {
+        return [{ name: "전체 텍스트", text: text.trim() }];
+      }
+
+      let students = [];
+      for (let i = 0; i < matches.length; i++) {
+        let start = matches[i].index;
+        let end = (i + 1 < matches.length) ? matches[i + 1].index : text.length;
+        let studentText = text.substring(start, end).trim();
+        students.push({ name: matches[i].name, text: studentText });
+      }
+      return students;
+    }
+
+    /* =========================================================================
+       3. AI 에이전트 연동 (Session -> Run)
+       ========================================================================= */
+    async function runAgent(agentId, baseUrl, userInput, activity) {
+      const cleanBaseUrl = baseUrl.replace(/\/$/, ""); // 마지막 슬래시 제거
+
+      // 1단계: 세션 생성
+      const sessionRes = await fetch(`${cleanBaseUrl}/sessions`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ agentId })
+      });
+      if (!sessionRes.ok) throw new Error(`세션 생성 실패 (상태 코드: ${sessionRes.status})`);
+      
+      const sessionData = await sessionRes.json();
+      const sessionId = sessionData.sessionId;
+
+      // 2단계: 에이전트 실행
+      const runRes = await fetch(`${cleanBaseUrl}/agents/run`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          sessionId,
+          query: { userInput, activity }
+        })
+      });
+      if (!runRes.ok) throw new Error(`에이전트 실행 실패 (상태 코드: ${runRes.status})`);
+      
+      return await runRes.json();
+    }
+
+    /* =========================================================================
+       4. 응답 구조 재귀적 파싱 로직
+       ========================================================================= */
+    function extractRecordInfo(data) {
+      let result = { student_name: "", subject: "", records: "" };
+      let recordMap = {};
+
+      function traverse(obj) {
+        if (typeof obj !== 'object' || obj === null) return;
+        
+        for (let key in obj) {
+          if (key === 'student_name') {
+            result.student_name = obj[key];
+          } else if (key === 'subject') {
+            result.subject = obj[key];
+          } else if (/^record_\d+$/.test(key)) {
+            recordMap[key] = obj[key];
+          } else if (typeof obj[key] === 'object') {
+            traverse(obj[key]);
+          }
+        }
+      }
+      
+      traverse(data);
+
+      // record_1, record_2... 등 번호 순서대로 정렬하여 문단 이어붙이기
+      const sortedKeys = Object.keys(recordMap).sort((a, b) => {
+        const numA = parseInt(a.split('_')[1]);
+        const numB = parseInt(b.split('_')[1]);
+        return numA - numB;
+      });
+
+      result.records = sortedKeys.map(k => recordMap[k]).join(' ');
+      return result;
+    }
+
+    /* =========================================================================
+       5. UI 및 메인 실행 로직
+       ========================================================================= */
+    let successfulResults = []; // 전체 복사를 위한 배열
+
+    const runBtn = document.getElementById('run-btn');
+    const progressInfo = document.getElementById('progress-info');
+    const progressText = document.getElementById('progress-text');
+    const resultsSection = document.getElementById('results-section');
+    const resultsContainer = document.getElementById('results-container');
+    const globalCopyBtn = document.getElementById('global-copy-btn');
+
+    runBtn.addEventListener('click', async () => {
+      const text = extractedTextArea.value.trim();
+      const agentId = document.getElementById('agent-id').value.trim();
+      const baseUrl = document.getElementById('base-url').value.trim();
+      const activity = document.getElementById('activity').value.trim();
+
+      if (!text) {
+        alert("추출된 텍스트가 없습니다. PDF를 업로드하거나 텍스트를 입력해주세요.");
+        return;
+      }
+      if (!agentId || !baseUrl) {
+        alert("에이전트 ID와 BASE URL을 입력해주세요.");
+        return;
+      }
+
+      const students = splitByStudent(text);
+      
+      // UI 초기화 세팅
+      runBtn.disabled = true;
+      runBtn.innerText = "처리 중...";
+      progressInfo.classList.remove('hidden');
+      resultsSection.classList.remove('hidden');
+      globalCopyBtn.classList.add('hidden');
+      resultsContainer.innerHTML = '';
+      successfulResults = [];
+
+      for (let i = 0; i < students.length; i++) {
+        const student = students[i];
+        const cardId = `result-card-${i}`;
+        
+        progressText.innerText = `${i + 1} / ${students.length} 번째 학생 (${student.name}) 처리 중...`;
+        
+        // 로딩 중 카드 렌더링
+        resultsContainer.insertAdjacentHTML('beforeend', `
+          <div id="${cardId}" class="bg-white p-5 rounded-xl border border-blue-100 shadow-sm opacity-70 animate-pulse">
+            <div class="flex items-center space-x-3 mb-2">
+              <div class="h-6 w-20 bg-blue-200 rounded"></div>
+              <div class="h-5 w-16 bg-slate-200 rounded-full"></div>
+            </div>
+            <div class="h-4 bg-slate-200 rounded w-full mb-2"></div>
+            <div class="h-4 bg-slate-200 rounded w-5/6"></div>
+          </div>
+        `);
+
+        try {
+          // 에이전트 API 호출
+          const responseData = await runAgent(agentId, baseUrl, student.text, activity);
+          const parsed = extractRecordInfo(responseData);
+          
+          // 응답에 이름이 누락된 경우 추출 단계의 이름을 폴백으로 사용
+          const finalName = parsed.student_name || student.name;
+          const finalSubject = parsed.subject || "과목 미상";
+          const finalRecord = parsed.records || "생성된 세특 내용이 없습니다.";
+
+          // 성공 카드 교체
+          document.getElementById(cardId).outerHTML = `
+            <div id="${cardId}" class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm hover:shadow-md transition-shadow relative group">
+              <div class="flex justify-between items-start mb-3">
+                <div class="flex items-center space-x-2">
+                  <h3 class="text-lg font-bold text-slate-800">${finalName}</h3>
+                  <span class="bg-blue-100 text-blue-700 text-xs font-semibold px-2.5 py-0.5 rounded-full">${finalSubject}</span>
+                </div>
+                <button onclick="copyIndividualText(this)" data-text="${finalRecord.replace(/"/g, '&quot;')}" class="text-sm bg-slate-100 hover:bg-slate-200 text-slate-700 py-1.5 px-3 rounded-md transition-colors flex items-center">
+                  <svg class="w-4 h-4 mr-1.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"></path></svg>
+                  복사
+                </button>
+              </div>
+              <p class="text-slate-700 leading-relaxed text-[15px]">${finalRecord}</p>
+            </div>
+          `;
+          
+          successfulResults.push(`[${finalName} / ${finalSubject}]\n${finalRecord}`);
+
+        } catch (error) {
+          // 실패 시 에러 카드 (전체 프로세스는 중단되지 않음)
+          console.error(error);
+          document.getElementById(cardId).outerHTML = `
+            <div id="${cardId}" class="bg-red-50 p-5 rounded-xl border border-red-200 shadow-sm relative">
+              <h3 class="text-lg font-bold text-red-800 mb-2">${student.name} <span class="text-sm font-normal text-red-600">(생성 실패)</span></h3>
+              <p class="text-red-600 text-sm">${error.message}</p>
+            </div>
+          `;
+        }
+      }
+
+      // 완료 처리
+      progressInfo.innerHTML = `<span class="text-green-600 font-bold">✨ 모든 처리가 완료되었습니다!</span>`;
+      runBtn.innerText = "🚀 학생별 세특 생성 시작";
+      runBtn.disabled = false;
+      
+      if (successfulResults.length > 0) {
+        globalCopyBtn.classList.remove('hidden');
+      }
+    });
+
+    /* =========================================================================
+       6. 복사 기능 (클립보드 API)
+       ========================================================================= */
+    globalCopyBtn.addEventListener('click', () => {
+      const fullText = successfulResults.join('\n\n');
+      navigator.clipboard.writeText(fullText).then(() => {
+        const originalText = globalCopyBtn.innerHTML;
+        globalCopyBtn.innerHTML = `✓ 복사 완료!`;
+        globalCopyBtn.classList.add('bg-green-600', 'text-white');
+        setTimeout(() => {
+          globalCopyBtn.innerHTML = originalText;
+          globalCopyBtn.classList.remove('bg-green-600');
+        }, 2000);
+      });
+    });
+
+    window.copyIndividualText = function(btnElement) {
+      const textToCopy = btnElement.getAttribute('data-text');
+      navigator.clipboard.writeText(textToCopy).then(() => {
+        const originalHTML = btnElement.innerHTML;
+        btnElement.innerHTML = `✓ 완료`;
+        btnElement.classList.replace('bg-slate-100', 'bg-green-100');
+        btnElement.classList.replace('text-slate-700', 'text-green-700');
+        
+        setTimeout(() => {
+          btnElement.innerHTML = originalHTML;
+          btnElement.classList.replace('bg-green-100', 'bg-slate-100');
+          btnElement.classList.replace('text-green-700', 'text-slate-700');
+        }, 1500);
+      });
+    };
+  </script>
+</body>
+</html>
